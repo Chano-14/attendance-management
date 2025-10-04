@@ -7,3 +7,6 @@ numpy==1.24.3
 Pillow==10.0.1
 python-dateutil==2.8.2
 reportlab==4.0.4
+gunicorn==21.2.0
+setuptools>=65.0.0
+wheel==0.41.3
