@@ -1,0 +1,305 @@
+﻿{% extends "base.html" %}
+
+{% block title %}Facial Recognition - Attendance Management System{% endblock %}
+{% block page_title %}{{ course.name }} Facial Recognition{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Instructions -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="alert alert-info">
+                <h5><i class="fas fa-info-circle me-2"></i>How to use Facial Recognition</h5>
+                <ol class="mb-0">
+                    <li>Make sure the student's face is clearly visible</li>
+                    <li>Click "Start Camera" to begin face detection</li>
+                    <li>Position the student in front of the camera</li>
+                    <li>The system will automatically recognize and mark attendance</li>
+                </ol>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Camera Section -->
+    <div class="row mb-4">
+        <div class="col-md-8">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="fas fa-camera me-2"></i>Camera Feed</h5>
+                </div>
+                <div class="card-body text-center">
+                    <div id="cameraContainer" class="mb-3">
+                        <video id="video" width="100%" height="400" autoplay style="display: none; border-radius: 10px;"></video>
+                        <canvas id="canvas" width="640" height="480" style="display: none;"></canvas>
+                        <div id="noCamera" class="text-center py-5">
+                            <i class="fas fa-video-slash fa-3x text-muted mb-3"></i>
+                            <p class="text-muted">Camera not started</p>
+                        </div>
+                    </div>
+                    <div class="btn-group" role="group">
+                        <button class="btn btn-success" onclick="startCamera()">
+                            <i class="fas fa-play me-2"></i>Start Camera
+                        </button>
+                        <button class="btn btn-danger" onclick="stopCamera()">
+                            <i class="fas fa-stop me-2"></i>Stop Camera
+                        </button>
+                        <button class="btn btn-primary" onclick="captureAndRecognize()">
+                            <i class="fas fa-camera me-2"></i>Capture & Recognize
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="col-md-4">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="fas fa-user-check me-2"></i>Recognition Status</h5>
+                </div>
+                <div class="card-body">
+                    <div id="recognitionStatus" class="text-center">
+                        <i class="fas fa-user-clock fa-3x text-muted mb-3"></i>
+                        <p class="text-muted">Ready to recognize</p>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="card mt-3">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="fas fa-history me-2"></i>Recent Recognitions</h5>
+                </div>
+                <div class="card-body">
+                    <div id="recentRecognitions" class="list-group list-group-flush">
+                        <div class="text-center text-muted">
+                            <small>No recent recognitions</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Manual Recognition -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="fas fa-upload me-2"></i>Upload Image for Recognition</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="imageUpload" class="form-label">Select Image</label>
+                                <input type="file" class="form-control" id="imageUpload" accept="image/*">
+                            </div>
+                            <button class="btn btn-primary" onclick="recognizeFromUpload()">
+                                <i class="fas fa-search me-2"></i>Recognize from Upload
+                            </button>
+                        </div>
+                        <div class="col-md-6">
+                            <div id="uploadPreview" class="text-center" style="display: none;">
+                                <img id="uploadImg" class="img-thumbnail" style="max-width: 200px; max-height: 200px;">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const teacherId = {{ teacher_id|tojson }};
+const courseId = {{ course.id|tojson }};
+let stream = null;
+let video = document.getElementById('video');
+let canvas = document.getElementById('canvas');
+let ctx = canvas.getContext('2d');
+
+async function startCamera() {
+    try {
+        stream = await navigator.mediaDevices.getUserMedia({ 
+            video: { 
+                width: 640, 
+                height: 480,
+                facingMode: 'user'
+            } 
+        });
+        video.srcObject = stream;
+        video.style.display = 'block';
+        document.getElementById('noCamera').style.display = 'none';
+        
+        updateRecognitionStatus('Camera started successfully', 'success');
+    } catch (error) {
+        console.error('Error accessing camera:', error);
+        updateRecognitionStatus('Error accessing camera', 'danger');
+        alert('Error accessing camera. Please make sure camera permissions are granted.');
+    }
+}
+
+function stopCamera() {
+    if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+        stream = null;
+    }
+    video.style.display = 'none';
+    document.getElementById('noCamera').style.display = 'block';
+    updateRecognitionStatus('Camera stopped', 'warning');
+}
+
+function captureAndRecognize() {
+    if (!stream) {
+        alert('Please start the camera first');
+        return;
+    }
+    
+    // Capture image from video
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    ctx.drawImage(video, 0, 0);
+    
+    // Convert canvas to base64
+    const imageData = canvas.toDataURL('image/jpeg');
+    
+    // Send for recognition
+    recognizeFace(imageData);
+}
+
+async function recognizeFace(imageData) {
+    updateRecognitionStatus('Recognizing face...', 'info');
+    
+    const data = {
+        image: imageData,
+        teacher_id: teacherId,
+        course_id: courseId
+    };
+    
+    try {
+        const response = await fetch('/recognize_face', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(data)
+        });
+        
+        const result = await response.json();
+        const recognizedStudents = result.recognized_students || [];
+        
+        if (result.success) {
+            const names = recognizedStudents.map(student => student.name).join(', ');
+            const messageParts = [];
+            
+            if (names) {
+                messageParts.push(`Recognized: ${names}`);
+            }
+            if (result.message) {
+                messageParts.push(result.message);
+            }
+            
+            if (!messageParts.length) {
+                messageParts.push('Face(s) recognized');
+            }
+            
+            updateRecognitionStatus(messageParts.join(' | '), 'success');
+            
+            const timestamp = new Date();
+            recognizedStudents.forEach(student => addToRecentRecognitions(student, timestamp));
+        } else {
+            let message = result.message || 'Recognition failed';
+            
+            if (typeof result.unrecognized_faces === 'number' && typeof result.total_detected_faces === 'number') {
+                const matchedCount = result.total_detected_faces - result.unrecognized_faces;
+                message += ` (${matchedCount}/${result.total_detected_faces} matched)`;
+            }
+            
+            const statusType = result.total_detected_faces ? 'warning' : 'danger';
+            updateRecognitionStatus(message, statusType);
+        }
+    } catch (error) {
+        console.error('Error:', error);
+        updateRecognitionStatus('Error during recognition', 'danger');
+    }
+}
+
+function updateRecognitionStatus(message, type) {
+    const statusDiv = document.getElementById('recognitionStatus');
+    const iconClass = {
+        'success': 'fas fa-check-circle text-success',
+        'danger': 'fas fa-times-circle text-danger',
+        'warning': 'fas fa-exclamation-triangle text-warning',
+        'info': 'fas fa-info-circle text-info'
+    }[type] || 'fas fa-question-circle text-muted';
+    
+    statusDiv.innerHTML = `
+        <i class="${iconClass} fa-3x mb-3"></i>
+        <p class="text-${type}">${message}</p>
+    `;
+}
+
+function addToRecentRecognitions(student, timestamp) {
+    const recentDiv = document.getElementById('recentRecognitions');
+    
+    // Remove "No recent recognitions" message if it exists
+    const noRecognitionMsg = recentDiv.querySelector('.text-center.text-muted');
+    if (noRecognitionMsg) {
+        noRecognitionMsg.remove();
+    }
+    
+    // Add new recognition at the top
+    const recognitionItem = document.createElement('div');
+    recognitionItem.className = 'list-group-item';
+    recognitionItem.innerHTML = `
+        <div class="d-flex w-100 justify-content-between">
+            <h6 class="mb-1">${student.name}</h6>
+            <small>${timestamp.toLocaleTimeString()}</small>
+        </div>
+        <p class="mb-1">ID: ${student.student_id}</p>
+        <small class="text-success">Attendance marked</small>
+    `;
+    
+    recentDiv.insertBefore(recognitionItem, recentDiv.firstChild);
+    
+    // Keep only last 5 recognitions
+    while (recentDiv.children.length > 5) {
+        recentDiv.removeChild(recentDiv.lastChild);
+    }
+}
+
+// Handle image upload
+document.getElementById('imageUpload').addEventListener('change', function(e) {
+    const file = e.target.files[0];
+    if (file) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            document.getElementById('uploadImg').src = e.target.result;
+            document.getElementById('uploadPreview').style.display = 'block';
+        };
+        reader.readAsDataURL(file);
+    }
+});
+
+function recognizeFromUpload() {
+    const fileInput = document.getElementById('imageUpload');
+    if (!fileInput.files[0]) {
+        alert('Please select an image first');
+        return;
+    }
+    
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        recognizeFace(e.target.result);
+    };
+    reader.readAsDataURL(fileInput.files[0]);
+}
+
+// Auto-recognition every 5 seconds when camera is active
+setInterval(() => {
+    if (stream && video.style.display !== 'none') {
+        captureAndRecognize();
+    }
+}, 5000);
+</script>
+{% endblock %}
+

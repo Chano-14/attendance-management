@@ -1,0 +1,246 @@
+{% extends "base.html" %}
+
+{% block title %}Reports - Attendance Management System{% endblock %}
+{% block page_title %}{{ course.name }} Reports{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    {% set total_present = attendance_summary | sum(attribute='present_days') %}
+    {% set total_late = attendance_summary | sum(attribute='late_days') %}
+    {% set total_days = attendance_summary | sum(attribute='total_days') %}
+    {% set total_absent = total_days - total_present - total_late %}
+
+    <!-- Report Actions -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="fas fa-download me-2"></i>Export Reports</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <a href="{{ url_for('generate_pdf_report', teacher_id=request.args.get('teacher_id'), course_id=request.args.get('course_id')) }}" class="btn btn-danger">
+                                <i class="fas fa-file-pdf me-2"></i>Download PDF Report
+                            </a>
+                        </div>
+                        <div class="col-md-6">
+                            <button class="btn btn-success" onclick="exportToExcel()">
+                                <i class="fas fa-file-excel me-2"></i>Export to Excel
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Attendance Summary -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="fas fa-chart-bar me-2"></i>Overall Attendance Summary</h5>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-hover" id="attendanceTable">
+                            <thead>
+                                <tr>
+                                    <th>Student Name</th>
+                                    <th>Student ID</th>
+                                    <th>Total Days</th>
+                                    <th>Present Days</th>
+                                    <th>Late Days</th>
+                                    <th>Absent Days</th>
+                                    <th>Attendance %</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for record in attendance_summary %}
+                                <tr>
+                                    <td>{{ record.name }}</td>
+                                    <td>{{ record.student_id }}</td>
+                                    <td>{{ record.total_days }}</td>
+                                    <td>{{ record.present_days }}</td>
+                                    <td>{{ record.late_days }}</td>
+                                    <td>{{ record.total_days - record.present_days - record.late_days }}</td>
+                                    <td>
+                                        {% set percentage = (record.present_days / record.total_days * 100) if record.total_days > 0 else 0 %}
+                                        {{ "%.1f"|format(percentage) }}%
+                                    </td>
+                                    <td>
+                                        {% set percentage = (record.present_days / record.total_days * 100) if record.total_days > 0 else 0 %}
+                                        {% if percentage >= 90 %}
+                                            <span class="badge bg-success">Excellent</span>
+                                        {% elif percentage >= 75 %}
+                                            <span class="badge bg-warning">Good</span>
+                                        {% else %}
+                                            <span class="badge bg-danger">Poor</span>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Statistics Cards -->
+    <div class="row">
+        <div class="col-md-3 mb-3">
+            <div class="card stat-card">
+                <div class="card-body text-center">
+                    <i class="fas fa-users fa-2x mb-3"></i>
+                    <h3>{{ attendance_summary|length }}</h3>
+                    <p class="mb-0">Total Students</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3 mb-3">
+            <div class="card stat-card">
+                <div class="card-body text-center">
+                    <i class="fas fa-check-circle fa-2x mb-3"></i>
+                    <h3>{{ total_present }}</h3>
+                    <p class="mb-0">Total Present</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3 mb-3">
+            <div class="card stat-card">
+                <div class="card-body text-center">
+                    <i class="fas fa-clock fa-2x mb-3"></i>
+                    <h3>{{ total_late }}</h3>
+                    <p class="mb-0">Total Late</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3 mb-3">
+            <div class="card stat-card">
+                <div class="card-body text-center">
+                    <i class="fas fa-times-circle fa-2x mb-3"></i>
+                    <h3>{{ total_absent }}</h3>
+                    <p class="mb-0">Total Absent</p>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Charts Section -->
+    <div class="row mt-4">
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="fas fa-chart-pie me-2"></i>Attendance Distribution</h5>
+                </div>
+                <div class="card-body">
+                    <canvas id="attendanceChart" width="400" height="200"></canvas>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="fas fa-chart-line me-2"></i>Attendance Trends</h5>
+                </div>
+                <div class="card-body">
+                    <canvas id="trendChart" width="400" height="200"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+// Attendance Distribution Chart
+const ctx1 = document.getElementById('attendanceChart').getContext('2d');
+const attendanceChart = new Chart(ctx1, {
+    type: 'doughnut',
+    data: {
+        labels: ['Present', 'Late', 'Absent'],
+        datasets: [{
+            data: [
+                {{ total_present }},
+                {{ total_late }},
+                {{ total_absent }}
+            ],
+            backgroundColor: [
+                '#28a745',
+                '#ffc107',
+                '#dc3545'
+            ]
+        }]
+    },
+    options: {
+        responsive: true,
+        plugins: {
+            legend: {
+                position: 'bottom'
+            }
+        }
+    }
+});
+
+// Attendance Trends Chart (Sample data)
+const ctx2 = document.getElementById('trendChart').getContext('2d');
+const trendChart = new Chart(ctx2, {
+    type: 'line',
+    data: {
+        labels: ['Week 1', 'Week 2', 'Week 3', 'Week 4'],
+        datasets: [{
+            label: 'Attendance Rate (%)',
+            data: [85, 88, 82, 90],
+            borderColor: '#667eea',
+            backgroundColor: 'rgba(102, 126, 234, 0.1)',
+            tension: 0.4
+        }]
+    },
+    options: {
+        responsive: true,
+        scales: {
+            y: {
+                beginAtZero: true,
+                max: 100
+            }
+        }
+    }
+});
+
+// Export to Excel function
+function exportToExcel() {
+    const table = document.getElementById('attendanceTable');
+    let csv = [];
+    
+    // Get table headers
+    const headers = [];
+    table.querySelectorAll('thead th').forEach(th => {
+        headers.push(th.textContent);
+    });
+    csv.push(headers.join(','));
+    
+    // Get table data
+    table.querySelectorAll('tbody tr').forEach(tr => {
+        const row = [];
+        tr.querySelectorAll('td').forEach(td => {
+            row.push(td.textContent.trim());
+        });
+        csv.push(row.join(','));
+    });
+    
+    // Create and download file
+    const csvContent = csv.join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'attendance_report.csv';
+    a.click();
+    window.URL.revokeObjectURL(url);
+}
+</script>
+{% endblock %}

@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+
+{% block title %}Attendance - Attendance Management System{% endblock %}
+{% block page_title %}{{ course.name }} Attendance{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Date and Summary -->
+    <div class="row mb-4">
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-body text-center">
+                    <h5 class="card-title">Today's Date</h5>
+                    <h3 class="text-primary">{{ today.strftime('%B %d, %Y') }}</h3>
+                    <p class="text-muted">{{ today.strftime('%A') }}</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-body text-center">
+                    <h5 class="card-title">Quick Stats</h5>
+                    <div class="row">
+                        <div class="col-4">
+                            <h4 class="text-success">{{ attendance_records|selectattr('0.status', 'equalto', 'present')|list|length }}</h4>
+                            <small>Present</small>
+                        </div>
+                        <div class="col-4">
+                            <h4 class="text-warning">{{ attendance_records|selectattr('0.status', 'equalto', 'late')|list|length }}</h4>
+                            <small>Late</small>
+                        </div>
+                        <div class="col-4">
+                            <h4 class="text-danger">{{ all_students|length - attendance_records|length }}</h4>
+                            <small>Absent</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Attendance Actions -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="fas fa-tasks me-2"></i>Mark Attendance</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-4 mb-3">
+                            <label for="studentSelect" class="form-label">Select Student</label>
+                            <select class="form-select" id="studentSelect">
+                                <option value="">Choose a student...</option>
+                                {% for student in all_students %}
+                                <option value="{{ student.id }}">{{ student.name }} ({{ student.student_id }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Attendance Status</label>
+                            <div class="btn-group w-100" role="group">
+                                <input type="radio" class="btn-check" name="attendanceStatus" id="present" value="present">
+                                <label class="btn btn-outline-success" for="present">Present</label>
+                                
+                                <input type="radio" class="btn-check" name="attendanceStatus" id="late" value="late">
+                                <label class="btn btn-outline-warning" for="late">Late</label>
+                                
+                                <input type="radio" class="btn-check" name="attendanceStatus" id="absent" value="absent">
+                                <label class="btn btn-outline-danger" for="absent">Absent</label>
+                            </div>
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">&nbsp;</label>
+                            <button class="btn btn-primary w-100" onclick="markAttendance()">
+                                <i class="fas fa-check me-2"></i>Mark Attendance
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Attendance Records -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="fas fa-list me-2"></i>Today's Attendance Records</h5>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-hover">
+                            <thead>
+                                <tr>
+                                    <th>Student Name</th>
+                                    <th>Student ID</th>
+                                    <th>Status</th>
+                                    <th>Time</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="attendanceTableBody">
+                                {% for attendance, student in attendance_records %}
+                                <tr>
+                                    <td>{{ student.name }}</td>
+                                    <td>{{ student.student_id }}</td>
+                                    <td>
+                                        {% if attendance.status == 'present' %}
+                                            <span class="badge bg-success">Present</span>
+                                        {% elif attendance.status == 'late' %}
+                                            <span class="badge bg-warning">Late</span>
+                                        {% else %}
+                                            <span class="badge bg-danger">Absent</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ attendance.time.strftime('%H:%M') if attendance.time else '-' }}</td>
+                                    <td>
+                                        <div class="btn-group btn-group-sm">
+                                            <button class="btn btn-outline-success" onclick="updateAttendance({{ student.id }}, 'present')">Present</button>
+                                            <button class="btn btn-outline-warning" onclick="updateAttendance({{ student.id }}, 'late')">Late</button>
+                                            <button class="btn btn-outline-danger" onclick="updateAttendance({{ student.id }}, 'absent')">Absent</button>
+                                        </div>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const teacherId = {{ teacher_id|tojson }};
+const courseId = {{ course.id|tojson }};
+async function markAttendance() {
+    const studentId = document.getElementById('studentSelect').value;
+    const status = document.querySelector('input[name="attendanceStatus"]:checked');
+    
+    if (!studentId || !status) {
+        alert('Please select a student and attendance status');
+        return;
+    }
+    
+    const data = {
+        student_id: parseInt(studentId),
+        status: status.value,
+        teacher_id: teacherId,
+        course_id: courseId
+    };
+    
+    try {
+        const response = await fetch('/mark_attendance', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(data)
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            alert('Attendance marked successfully!');
+            location.reload();
+        } else {
+            alert(result.message || 'Error marking attendance');
+        }
+    } catch (error) {
+        console.error('Error:', error);
+        alert('An error occurred while marking attendance');
+    }
+}
+
+async function updateAttendance(studentId, status) {
+    const data = {
+        student_id: studentId,
+        status: status,
+        teacher_id: teacherId,
+        course_id: courseId
+    };
+    
+    try {
+        const response = await fetch('/mark_attendance', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(data)
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            location.reload();
+        } else {
+            alert(result.message || 'Error updating attendance');
+        }
+    } catch (error) {
+        console.error('Error:', error);
+        alert('An error occurred while updating attendance');
+    }
+}
+</script>
+{% endblock %}
